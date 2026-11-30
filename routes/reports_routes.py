@@ -852,6 +852,375 @@ def stock_transactions_report():
 
         connection.close()            
 
+# =========================================================
+# PRICE REVIEW REPORT
+# =========================================================
+
+@reports_routes.route(
+    "/api/reports/price-review",
+    methods=["GET"]
+)
+def price_review_report():
+
+    if not admin_required():
+        return jsonify({
+            "error": "Admin access required."
+        }), 403
+
+    period = request.args.get(
+        "period",
+        "daily"
+    ).lower()
+
+    valid_periods = [
+        "daily",
+        "weekly",
+        "monthly",
+        "annually",
+        "all"
+    ]
+
+    if period not in valid_periods:
+        return jsonify({
+            "error": "Invalid report period."
+        }), 400
+
+    selected_date = request.args.get("date")
+
+    if selected_date:
+        try:
+            selected_date = datetime.strptime(
+                selected_date,
+                "%Y-%m-%d"
+            ).date()
+
+        except ValueError:
+            return jsonify({
+                "error": "Invalid date. Use YYYY-MM-DD."
+            }), 400
+
+    connection = None
+
+    try:
+        connection = get_db_connection()
+
+        with connection.cursor() as cursor:
+
+            nairobi_today_sql = """
+                (
+                    CURRENT_TIMESTAMP
+                    AT TIME ZONE 'Africa/Nairobi'
+                )::date
+            """
+
+            # ---------------------------------------------
+            # DATE FILTER
+            # ---------------------------------------------
+
+            if selected_date:
+
+                date_condition = """
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date = %s
+                """
+
+                date_params = (selected_date,)
+
+            elif period == "daily":
+
+                date_condition = f"""
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date = {nairobi_today_sql}
+                """
+
+                date_params = ()
+
+            elif period == "weekly":
+
+                date_condition = f"""
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date >=
+                    DATE_TRUNC(
+                        'week',
+                        {nairobi_today_sql}
+                    )::date
+
+                    AND
+
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date <
+                    (
+                        DATE_TRUNC(
+                            'week',
+                            {nairobi_today_sql}
+                        ) + INTERVAL '1 week'
+                    )::date
+                """
+
+                date_params = ()
+
+            elif period == "monthly":
+
+                date_condition = f"""
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date >=
+                    DATE_TRUNC(
+                        'month',
+                        {nairobi_today_sql}
+                    )::date
+
+                    AND
+
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date <
+                    (
+                        DATE_TRUNC(
+                            'month',
+                            {nairobi_today_sql}
+                        ) + INTERVAL '1 month'
+                    )::date
+                """
+
+                date_params = ()
+
+            elif period == "annually":
+
+                date_condition = f"""
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date >=
+                    DATE_TRUNC(
+                        'year',
+                        {nairobi_today_sql}
+                    )::date
+
+                    AND
+
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date <
+                    (
+                        DATE_TRUNC(
+                            'year',
+                            {nairobi_today_sql}
+                        ) + INTERVAL '1 year'
+                    )::date
+                """
+
+                date_params = ()
+
+            else:
+
+                date_condition = "TRUE"
+                date_params = ()
+
+            # ---------------------------------------------
+            # PRICE ADJUSTMENTS
+            # ---------------------------------------------
+
+            cursor.execute(
+                f"""
+                    SELECT
+                        s.id,
+
+                        s.receipt_number,
+
+                        s.receipt_type,
+
+                        rb.book_number,
+
+                        rb.book_year,
+
+                        rb.number_width,
+
+                        (
+                            s.sale_date
+                            AT TIME ZONE 'Africa/Nairobi'
+                        ) AS local_sale_date,
+
+                        p.product_name,
+
+                        e.full_name,
+
+                        si.quantity,
+
+                        si.original_selling_price,
+
+                        si.selling_price AS actual_selling_price,
+
+                        si.subtotal,
+
+                        si.buying_price,
+
+                        (
+                            si.selling_price
+                            - si.original_selling_price
+                        ) AS difference_per_unit
+
+                    FROM sales s
+
+                    JOIN sale_items si
+                        ON s.id = si.sale_id
+
+                    JOIN products p
+                        ON si.product_id = p.id
+
+                    JOIN employees e
+                        ON s.employee_id = e.id
+
+                    LEFT JOIN receipt_books rb
+                        ON s.receipt_book_id = rb.id
+
+                    WHERE
+                        {date_condition}
+
+                        AND s.delivery_status = 'RELEASED'
+
+                        AND si.original_selling_price IS NOT NULL
+
+                        AND si.selling_price
+                            <> si.original_selling_price
+
+                    ORDER BY
+                        s.sale_date DESC,
+                        s.id DESC,
+                        si.id DESC;
+                """,
+                date_params
+            )
+
+            rows = cursor.fetchall()
+
+            price_reviews = []
+
+            for row in rows:
+
+                (
+                    sale_id,
+                    receipt_number,
+                    receipt_type,
+                    book_number,
+                    book_year,
+                    number_width,
+                    sale_date,
+                    product_name,
+                    employee_name,
+                    quantity,
+                    original_price,
+                    actual_price,
+                    subtotal,
+                    buying_cost,
+                    difference_per_unit
+                ) = row
+
+                # -----------------------------------------
+                # RECEIPT REFERENCE
+                # -----------------------------------------
+
+                if receipt_type == "MANUAL":
+
+                    receipt_reference = (
+                        f"{book_year}/"
+                        f"{book_number}/"
+                        f"{str(receipt_number).zfill(number_width)}"
+                    )
+
+                else:
+
+                    receipt_reference = (
+                        f"SYS-{receipt_number}"
+                    )
+
+                profit = subtotal - (quantity * buying_cost)
+                
+                price_reviews.append({
+
+                    "sale_id": sale_id,
+
+                    "receipt_date": (
+                        receipt_reference
+                        + " / "
+                        + sale_date.strftime("%d %b %Y")
+                    ),
+
+                    "product": product_name,
+
+                    "recorded_by": employee_name,
+
+                    "quantity": str(quantity),
+
+                    "original_selling_price": str(
+                        original_price
+                    ),
+
+                    "employee_entered_price": str(
+                        actual_price
+                    ),
+
+                    "subtotal": str(subtotal),
+
+                    "buying_cost": str(
+                        buying_cost
+                    ),
+
+                    "profit": str(profit),
+
+                    "difference_per_unit": str(
+                        difference_per_unit
+                    )
+
+                })
+
+        return jsonify({
+
+            "period": (
+                "selected_date"
+                if selected_date
+                else period
+            ),
+
+            "selected_date": (
+                selected_date.isoformat()
+                if selected_date
+                else None
+            ),
+
+            "price_reviews": price_reviews,
+
+            "total_records": len(price_reviews)
+
+        }), 200
+
+    except Exception as e:
+
+        print(
+            "PRICE REVIEW REPORT ERROR:",
+            type(e).__name__,
+            str(e)
+        )
+
+        return jsonify({
+            "error": "Could not load price review report."
+        }), 500
+
+    finally:
+
+        if connection:
+            connection.close()
 
 # =========================================================
 # REPORT PAGE

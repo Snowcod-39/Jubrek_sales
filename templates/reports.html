@@ -1237,6 +1237,31 @@
 }
 
 
+/* =========================================================
+   PRICE REVIEW
+========================================================= */
+
+.price-review-description {
+    margin: -7px 0 16px;
+    color: #353b37;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+.price-review-table {
+    min-width: 1100px;
+}
+
+.price-increase {
+    color: #176b4d;
+    font-weight: bold;
+}
+
+.price-decrease {
+    color: #a12626;
+    font-weight: bold;
+}
+
         /* =========================================================
            VERY SMALL PHONES
         ========================================================= */
@@ -1566,6 +1591,9 @@
         <option value="annually">
             This Year
         </option>
+        <option value= "all">
+            All Time
+        </option>
     </select>
 
     <label for="reportDate">
@@ -1853,6 +1881,67 @@
 
             </div>
 
+<!-- =============================================
+     PRICE REVIEW
+============================================== -->
+
+<div class="section">
+
+    <h3>
+        PRICE REVIEW
+    </h3>
+
+    <p class="price-review-description">
+        Actual selling price audit. </p>
+
+    <div class="table-wrapper">
+
+        <table class="price-review-table">
+
+            <thead>
+
+                <tr>
+
+                    <th>Receipt / Date</th>
+
+                    <th>Product</th>
+
+                    <th>Recorded By</th>
+
+                    <th>Qty</th>
+
+                    <th>Original Selling Price</th>
+
+                    <th>Employee-entered Price</th>
+
+                    <th>Subtotal</th>
+
+                    <th>Buying Cost</th>
+
+                    <th>Difference / Unit</th>
+
+                    <th>Profit</th>
+
+                </tr>
+
+            </thead>
+
+            <tbody id="priceReviewBody">
+
+                <tr>
+                    <td colspan="10" class="empty">
+                        Loading price review...
+                    </td>
+                </tr>
+
+            </tbody>
+
+        </table>
+
+    </div>
+
+</div>            
+
 
             <!-- =============================================
      STOCK TRANSACTIONS
@@ -2118,10 +2207,13 @@ function hideLoader() {
 // PERIOD CHANGED
 // ---------------------------------------------------------
 function periodChanged() {
+
     document.getElementById("reportDate").value = "";
 
     loadReport();
     loadStockTransactions();
+    loadPriceReview();
+
 }
 
 
@@ -2134,15 +2226,19 @@ async function loadReportByDate() {
         document.getElementById("reportDate").value;
 
     if (!selectedDate) {
+
         loadReport();
         loadStockTransactions();
+        loadPriceReview();
+
         return;
     }
 
     loadReport(selectedDate);
     loadStockTransactions(selectedDate);
-}
+    loadPriceReview(selectedDate);
 
+}
 // ---------------------------------------------------------
 // LOAD REPORT
 // ---------------------------------------------------------
@@ -2722,12 +2818,185 @@ function clearStockSearch() {
     filterStockTransactions();
 
 }
+
+// ---------------------------------------------------------
+// LOAD PRICE REVIEW
+// ---------------------------------------------------------
+
+async function loadPriceReview(selectedDate = null) {
+
+    const period =
+        document.getElementById("period").value;
+
+    const priceReviewBody =
+        document.getElementById("priceReviewBody");
+
+    try {
+
+        let url =
+            `/api/reports/price-review?period=${encodeURIComponent(period)}`;
+
+        if (selectedDate) {
+
+            url +=
+                `&date=${encodeURIComponent(selectedDate)}`;
+
+        }
+
+        const response =
+            await fetch(url);
+
+        const data =
+            await response.json();
+
+        if (!response.ok) {
+
+            priceReviewBody.innerHTML = `
+                <tr>
+                    <td colspan="10" class="empty">
+                        ${
+                            data.error ||
+                            "Could not load price review."
+                        }
+                    </td>
+                </tr>
+            `;
+
+            return;
+        }
+
+        priceReviewBody.innerHTML = "";
+
+        if (
+            !data.price_reviews ||
+            data.price_reviews.length === 0
+        ) {
+
+            priceReviewBody.innerHTML = `
+                <tr>
+                    <td colspan="10" class="empty">
+                        No price adjustments recorded for this period.
+                    </td>
+                </tr>
+            `;
+
+            return;
+        }
+
+        data.price_reviews.forEach(item => {
+
+            const row =
+                document.createElement("tr");
+
+            const difference =
+                Number(item.difference_per_unit);
+
+            let differenceClass =
+                "price-unchanged";
+
+            let differenceLabel =
+               `KSh ${formatMoney(difference)}`;
+
+
+            if (difference > 0) {
+
+                differenceClass =
+                    "price-increase";
+
+                differenceLabel =
+                    `+Ksh ${formatMoney(difference)}`;
+
+            } else if (difference < 0) {
+
+                differenceClass =
+                    "price-decrease";
+
+                differenceLabel =
+                    `-KSh ${formatMoney(Math.abs(difference))}`;
+            }
+
+            const values = [
+
+                item.receipt_date,
+
+                item.product,
+
+                item.recorded_by,
+
+                item.quantity,
+
+                `KSh ${formatMoney(
+                    item.original_selling_price
+                )}`,
+
+                `KSh ${formatMoney(
+                    item.employee_entered_price
+                )}`,
+
+                `KSh ${formatMoney(
+                    item.subtotal
+                )}`,
+
+                `KSh ${formatMoney(
+                    item.buying_cost
+                )}`,
+
+                differenceLabel,
+
+                `KSh ${formatMoney(item.profit)}`
+
+            ];
+
+            values.forEach((value, index) => {
+
+                const cell =
+                    document.createElement("td");
+
+                cell.textContent =
+                    value ?? "—";
+
+                if (index === 8) {
+
+                    cell.classList.add(
+                        differenceClass
+                    );
+
+                }
+
+                row.appendChild(cell);
+
+            });
+
+            priceReviewBody.appendChild(row);
+
+        });
+
+    } catch (error) {
+
+        console.error(
+            "PRICE REVIEW LOAD ERROR:",
+            error
+        );
+
+        priceReviewBody.innerHTML = `
+            <tr>
+                <td colspan="10" class="empty">
+                    Could not load price review.
+                </td>
+            </tr>
+        `;
+
+    }
+
+}
+
 // ---------------------------------------------------------
 // INITIAL LOAD
 // ---------------------------------------------------------
 
 loadReport();
 loadStockTransactions();
+loadPriceReview();
 
 </script>
 

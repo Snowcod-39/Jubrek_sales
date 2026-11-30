@@ -576,12 +576,13 @@ def record_sale():
                 ))
 
 
+
+
             # =================================================
             # PROCESS PRODUCTS
             # =================================================
 
             total_amount = Decimal("0.00")
-
 
             for item in items:
 
@@ -590,43 +591,43 @@ def record_sale():
                     connection.rollback()
 
                     return jsonify({
-                        "error":
-                            "Invalid sale item."
+                        "error": "Invalid sale item."
                     }), 400
 
+                product_id = item.get("product_id")
+                quantity = item.get("quantity")
 
-                product_id = item.get(
-                    "product_id"
+                raw_actual_price = item.get(
+                    "actual_selling_price"
                 )
 
-                quantity = item.get(
-                    "quantity"
-                )
+                if product_id is None or quantity is None:
 
+                    connection.rollback()
+
+                    return jsonify({
+                        "error": "Each sale item needs a product and quantity."
+                    }), 400
 
                 if (
-                    product_id is None
-                    or
-                    quantity is None
+                    raw_actual_price is None
+                    or str(raw_actual_price).strip() == ""
                 ):
 
                     connection.rollback()
 
                     return jsonify({
-                        "error":
-                            "Each sale item needs "
-                            "a product and quantity."
+                        "error": "Actual selling price is required."
                     }), 400
-
 
                 try:
 
-                    product_id = int(
-                        product_id
-                    )
+                    product_id = int(product_id)
 
-                    quantity = Decimal(
-                        str(quantity)
+                    quantity = Decimal(str(quantity))
+
+                    actual_selling_price = Decimal(
+                        str(raw_actual_price)
                     )
 
                 except (
@@ -638,35 +639,48 @@ def record_sale():
                     connection.rollback()
 
                     return jsonify({
-                        "error":
-                            "Invalid product ID or quantity."
+                        "error": "Invalid product ID, quantity or actual selling price."
                     }), 400
 
-
-                # =================================================
                 # WHOLE NUMBER QUANTITY
-                # =================================================
 
                 if (
                     quantity <= 0
-                    or
-                    quantity !=
-                    quantity.to_integral_value()
+                    or quantity != quantity.to_integral_value()
                 ):
 
                     connection.rollback()
 
                     return jsonify({
-                        "error":
-                            "Sale quantity must be "
-                            "a whole number greater "
-                            "than zero."
+                        "error": "Sale quantity must be a whole number greater than zero."
                     }), 400
 
+                # ACTUAL PRICE VALIDATION
 
-                # =================================================
+                if (
+                    not actual_selling_price.is_finite()
+                    or actual_selling_price <= 0
+                    or actual_selling_price > Decimal("9999999999.99")
+                ):
+
+                    connection.rollback()
+
+                    return jsonify({
+                        "error": "Actual selling price must be a valid positive amount."
+                    }), 400
+
+                if (
+                    actual_selling_price
+                    != actual_selling_price.quantize(Decimal("0.01"))
+                ):
+
+                    connection.rollback()
+
+                    return jsonify({
+                        "error": "Actual selling price cannot have more than two decimal places."
+                    }), 400
+
                 # GET PRODUCT
-                # =================================================
 
                 cursor.execute("""
                     SELECT
@@ -685,59 +699,42 @@ def record_sale():
 
                 product = cursor.fetchone()
 
-
                 if product is None:
 
                     connection.rollback()
 
                     return jsonify({
-                        "error":
-                            f"Product {product_id} "
-                            f"not found or inactive."
+                        "error": f"Product {product_id} not found or inactive."
                     }), 404
-
 
                 (
                     product_id_db,
                     product_name,
                     buying_price,
-                    selling_price,
+                    original_selling_price,
                     available_quantity
                 ) = product
 
-
-                # =================================================
                 # STOCK CHECK
-                # =================================================
 
                 if quantity > available_quantity:
 
                     connection.rollback()
 
                     return jsonify({
-                        "error":
-                            f"Not enough stock for "
-                            f"{product_name}. "
-                            f"Available: "
-                            f"{available_quantity}"
+                        "error": (
+                            f"Not enough stock for {product_name}. "
+                            f"Available: {available_quantity}"
+                        )
                     }), 400
 
+                # SUBTOTAL USING ACTUAL PRICE
 
-                # =================================================
-                # SUBTOTAL
-                # =================================================
-
-                subtotal = (
-                    selling_price *
-                    quantity
-                )
+                subtotal = actual_selling_price * quantity
 
                 total_amount += subtotal
 
-
-                # =================================================
                 # STOCK IS NOT DEDUCTED HERE
-                # =================================================
 
                 cursor.execute("""
                     INSERT INTO sale_items
@@ -746,11 +743,13 @@ def record_sale():
                         product_id,
                         quantity,
                         selling_price,
+                        original_selling_price,
                         buying_price,
                         subtotal
                     )
                     VALUES
                     (
+                        %s,
                         %s,
                         %s,
                         %s,
@@ -762,7 +761,8 @@ def record_sale():
                     sale_id,
                     product_id_db,
                     quantity,
-                    selling_price,
+                    actual_selling_price,
+                    original_selling_price,
                     buying_price,
                     subtotal
                 ))

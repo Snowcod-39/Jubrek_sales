@@ -237,6 +237,7 @@ sale_id BIGINT NOT NULL,
 product_id BIGINT NOT NULL,
 quantity NUMERIC(12,3) NOT NULL,
 selling_price NUMERIC (12,2) NOT NULL,
+original_selling_price NUMERIC(12,2),
 buying_price NUMERIC(12,2) NOT NULL,
 subtotal NUMERIC(12,2) NOT NULL,
 

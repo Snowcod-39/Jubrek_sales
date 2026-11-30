@@ -1007,7 +1007,11 @@
                             </th>
 
                             <th>
-                                Price
+                                Original Price
+                            </th>
+
+                            <th>
+                                Actual Price
                             </th>
 
                             <th>
@@ -1802,8 +1806,20 @@ function addSaleRow() {
 
         </td>
 
-        <td class="price-cell">
+        <td class="original-price-cell">
             -
+        </td>
+
+        <td class="actual-price-cell">
+            <input
+                type="number"
+                class="actual-price-input"
+                min="0.01"
+                step="0.01"
+                value=" "
+                disabled
+            >
+            
         </td>
 
         <td class="subtotal-cell">
@@ -2028,6 +2044,12 @@ function setupProductRow(row) {
         }
     );
 
+    const actualPriceInput = row.querySelector(".actual-price-input");
+    
+    actualPriceInput.addEventListener("input", () => {
+          updateRow(row);
+        });
+
 
     removeButton.addEventListener(
         "click",
@@ -2075,13 +2097,14 @@ function selectProduct(row, product) {
         ".available-cell"
     ).textContent =
         product.quantity;
+        
+    const originalPriceCell = row.querySelector(".original-price-cell");
+    const actualPriceInput = row.querySelector(".actual-price-input");
+    
+    originalPriceCell.textContent = formatMoney(product.selling_price);
 
-    row.querySelector(
-        ".price-cell"
-    ).textContent =
-        formatMoney(
-            product.selling_price
-        );
+    actualPriceInput.value = Number(product.selling_price).toFixed(2);
+    actualPriceInput.disabled = false;    
 
     const quantityInput =
         row.querySelector(
@@ -2092,9 +2115,7 @@ function selectProduct(row, product) {
 
     quantityInput.value = 1;
 
-    row.dataset.price =
-        product.selling_price;
-
+    
     updateRow(row);
 
 }
@@ -2115,13 +2136,20 @@ function clearSelectedProduct(row) {
     ).textContent = "-";
 
     row.querySelector(
-        ".price-cell"
+        ".original-price-cell"
     ).textContent = "-";
+
+    const actualPriceInput = row.querySelector(
+        ".actual-price-input"
+    )
+
+    actualPriceInput.value = "";
+    actualPriceInput.disabled = true;
 
     row.querySelector(
         ".subtotal-cell"
     ).textContent =
-        "KSh 0.00";
+        "KSh 0.0";
 
     const quantity =
         row.querySelector(
@@ -2205,9 +2233,29 @@ function updateRow(row) {
 
     }
 
+    const actualPrice =
+        Number(
+            row.querySelector(
+                ".actual-price-input"
+            ).value
+        );
+
+    if (
+        !Number.isFinite(actualPrice) ||
+        actualPrice <= 0
+    ){
+
+        row.querySelector(
+            ".subtotal-cell"
+        ).textContent = "Ksh 0.00";
+
+        calculateTotal();
+
+        return;
+    }    
+
     const subtotal =
-        Number(product.selling_price) *
-        quantity;
+        Math.round(actualPrice * quantity * 100) / 100;
 
     row.querySelector(
         ".subtotal-cell"
@@ -2231,46 +2279,45 @@ function getSaleTotal() {
         .querySelectorAll(
             "#saleItems tr"
         )
-        .forEach(
-            row => {
+        .forEach(row => {
 
-                const productId =
-                    row.querySelector(
-                        ".product-id"
-                    ).value;
+            const productId =
+                row.querySelector(
+                    ".product-id"
+                ).value;
 
-                if (!productId) {
-                    return;
-                }
-
-                const product =
-                    products.find(
-                        item =>
-                            String(item.id) ===
-                            String(productId)
-                    );
-
-                if (!product) {
-                    return;
-                }
-
-                const quantity =
-                    Number(
-                        row.querySelector(
-                            ".quantity-input"
-                        ).value
-                    );
-
-                total +=
-                    Number(
-                        product.selling_price
-                    ) *
-                    quantity;
-
+            if (!productId) {
+                return;
             }
-        );
 
-    return total;
+            const actualPrice =
+                Number(
+                    row.querySelector(
+                        ".actual-price-input"
+                    ).value
+                );
+
+            const quantity =
+                Number(
+                    row.querySelector(
+                        ".quantity-input"
+                    ).value
+                );
+
+            if (
+                !Number.isFinite(actualPrice) ||
+                actualPrice <= 0 ||
+                !Number.isInteger(quantity) ||
+                quantity < 1
+            ) {
+                return;
+            }
+
+            total += actualPrice * quantity;
+
+        });
+
+    return Math.round(total * 100) / 100;
 
 }
 
@@ -2327,6 +2374,7 @@ function updateRemoveButtons() {
    SUBMIT SALE
 ========================================================= */
 
+
 async function submitSale() {
 
     const rows =
@@ -2335,38 +2383,68 @@ async function submitSale() {
         );
 
     const items = [];
+    let invalidPrice = false;
 
+    rows.forEach(row => {
 
-    rows.forEach(
-        row => {
+        const productId =
+            row.querySelector(
+                ".product-id"
+            ).value;
 
-            const productId =
-                row.querySelector(
-                    ".product-id"
-                ).value;
+        if (!productId) {
+            return;
+        }
 
-            if (!productId) {
-                return;
-            }
-
-            const quantity =
+        const quantity =
+            Number(
                 row.querySelector(
                     ".quantity-input"
-                ).value;
+                ).value
+            );
 
-            items.push({
+        const actualPriceInput =
+            row.querySelector(
+                ".actual-price-input"
+            );
 
-                product_id:
-                    Number(productId),
+        const actualPrice =
+            actualPriceInput.value.trim();
 
-                quantity:
-                    Number(quantity)
-
-            });
-
+        if (
+            actualPrice === "" ||
+            !Number.isFinite(Number(actualPrice)) ||
+            Number(actualPrice) <= 0
+        ) {
+            invalidPrice = true;
+            return;
         }
-    );
 
+        items.push({
+
+            product_id:
+                Number(productId),
+
+            quantity:
+                quantity,
+
+            actual_selling_price:
+                actualPrice
+
+        });
+
+    });
+
+    if (invalidPrice) {
+
+        showMessage(
+            "Enter a valid actual price for every selected product.",
+            "error"
+        );
+
+        return;
+
+    }
 
     if (items.length === 0) {
 
@@ -2379,24 +2457,20 @@ async function submitSale() {
 
     }
 
-
     const paymentMethod =
         document.getElementById(
             "paymentMethod"
         ).value;
-
 
     const receiptType =
         document.getElementById(
             "receiptType"
         ).value;
 
-
     const receiptNumber =
         document.getElementById(
             "receiptNumber"
         ).value;
-
 
     if (
         receiptType === "MANUAL" &&
@@ -2412,10 +2486,7 @@ async function submitSale() {
 
     }
 
-
-    const total =
-        getSaleTotal();
-
+    const total = getSaleTotal();
 
     if (total <= 0) {
 
@@ -2428,9 +2499,7 @@ async function submitSale() {
 
     }
 
-
     let amountReceived = null;
-
 
     if (paymentMethod === "CASH") {
 
@@ -2438,7 +2507,6 @@ async function submitSale() {
             document.getElementById(
                 "amountReceived"
             ).value.trim();
-
 
         if (amountInput === "") {
 
@@ -2451,10 +2519,7 @@ async function submitSale() {
 
         }
 
-
-        amountReceived =
-            Number(amountInput);
-
+        amountReceived = Number(amountInput);
 
         if (
             !Number.isFinite(amountReceived)
@@ -2469,7 +2534,6 @@ async function submitSale() {
 
         }
 
-
         if (amountReceived < total) {
 
             showMessage(
@@ -2483,20 +2547,16 @@ async function submitSale() {
 
     }
 
-
     const customerName =
         document.getElementById(
             "customerName"
         ).value.trim();
 
-
     const payload = {
 
-        receipt_type:
-            receiptType,
+        receipt_type: receiptType,
 
-        payment_method:
-            paymentMethod,
+        payment_method: paymentMethod,
 
         customer_name:
             customerName || null,
@@ -2504,11 +2564,9 @@ async function submitSale() {
         amount_received:
             amountReceived,
 
-        items:
-            items
+        items: items
 
     };
-
 
     if (receiptType === "MANUAL") {
 
@@ -2517,19 +2575,16 @@ async function submitSale() {
 
     }
 
-
     console.log(
         "SALE PAYLOAD:",
         payload
     );
-
 
     try {
 
         showLoading(
             "Recording sale..."
         );
-
 
         const response =
             await fetch(
@@ -2547,10 +2602,8 @@ async function submitSale() {
                 }
             );
 
-
         const data =
             await response.json();
-
 
         if (!response.ok) {
 
@@ -2569,19 +2622,14 @@ async function submitSale() {
 
         }
 
-
         showMessage(
             "Sale recorded successfully.",
             "success"
         );
 
-
-        const saleId =
-            data.sale_id;
-
+        const saleId = data.sale_id;
 
         resetSaleForm();
-
 
         await loadProducts();
 
@@ -2591,16 +2639,12 @@ async function submitSale() {
             ).value ||
             getLocalDateString();
 
-        await loadSales(
-            selectedDate
-        );
-
+        await loadSales(selectedDate);
 
         window.open(
             `/sales/receipt?sale_id=${saleId}`,
             "_blank"
         );
-
 
     } catch (error) {
 
@@ -2618,6 +2662,7 @@ async function submitSale() {
     }
 
 }
+
 
 
 /* =========================================================
