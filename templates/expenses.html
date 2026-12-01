@@ -737,17 +737,12 @@
            TOTALS
         ===================================================== */
 
-        .expense-summary {
-
-            display: grid;
-
-            grid-template-columns:
-                1fr 1fr;
-
-            gap: 14px;
-
-            margin-bottom: 18px;
-        }
+       .expense-summary {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+        margin-bottom: 18px;
+    }
 
 
         .summary-card {
@@ -906,6 +901,29 @@
 
             font-weight: bold;
         }
+
+        /* =====================================================
+   RELEASE DEBT BUTTON
+===================================================== */
+
+.release-debt-button {
+
+    border: 1px solid #217a3c;
+    background: #217a3c;
+    color: #ffffff;
+    border-radius: 6px;
+    padding: 7px 10px;
+    font-size: 11px;
+    font-weight: bold;
+    cursor: pointer;
+    white-space: nowrap;
+    margin-right: 5px;
+}
+
+.release-debt-button:hover {
+    background: #165c2b;
+    border-color: #165c2b;
+}
 
 
         /* =====================================================
@@ -1499,6 +1517,11 @@
                                 Additional Expenses
                             </option>
 
+                            <option value="SUPPLIER_DEBT">
+
+                                Supplier Debts
+                            </option>
+
                         </select>
 
                     </div>
@@ -1508,7 +1531,7 @@
                         type="submit"
                         class="add-button"
                     >
-                        + Add Expense
+                        + Add Expense/debt
                     </button>
 
                 </div>
@@ -1612,6 +1635,15 @@
                     Additional Expenses
                 </button>
 
+                <button
+                    type="button"
+                    class="expense-tab"
+                    data-type="SUPPLIER_DEBT"
+                    onclick="switchExpenseTab('SUPPLIER_DEBT')"
+                >
+                    Supplier Debts
+                </button>
+
             </div>
 
 
@@ -1650,6 +1682,22 @@
 
                 </div>
 
+                <div class="summary-card">
+                    
+                    <div class="summary-label">
+                        Outstanding Supplier Debts
+                    </div>
+                    
+                    <div
+                    class="summary-value"
+                    id="supplierDebtTotal"
+                    >
+                    
+                    KSh 0.00
+                 </div>
+                
+                </div>
+            
             </div>
 
 
@@ -1857,12 +1905,12 @@ function escapeHtml(value) {
 
 function formatExpenseType(type) {
 
-    if (
-        type ===
-        "ADDITIONAL_EXPENSES"
-    ) {
-
+    if (type === "ADDITIONAL_EXPENSES") {
         return "Additional Expenses";
+    }
+
+    if (type === "SUPPLIER_DEBT") {
+        return "Supplier Debt";
     }
 
     return "Jubrek Enterprises";
@@ -1923,51 +1971,37 @@ function switchExpenseTab(type) {
 function updateTotals() {
 
     let jubrekTotal = 0;
-
     let additionalTotal = 0;
+    let supplierDebtTotal = 0;
 
+    allExpenses.forEach(expense => {
 
-    allExpenses.forEach(
-        expense => {
+        const amount = Number(expense.amount) || 0;
 
-            const amount =
-                Number(
-                    expense.amount
-                ) || 0;
+        if (expense.expense_type === "SUPPLIER_DEBT") {
 
-
-            if (
-                expense.expense_type ===
-                "ADDITIONAL_EXPENSES"
-            ) {
-
-                additionalTotal +=
-                    amount;
-
-            } else {
-
-                jubrekTotal +=
-                    amount;
+            if (!expense.is_released) {
+                supplierDebtTotal += amount;
             }
 
+        } else if (expense.expense_type === "ADDITIONAL_EXPENSES") {
+
+            additionalTotal += amount;
+
+        } else {
+
+            jubrekTotal += amount;
         }
-    );
+    });
 
-
-    document
-        .getElementById(
-            "jubrekTotal"
-        )
-        .textContent =
+    document.getElementById("jubrekTotal").textContent =
         `KSh ${formatMoney(jubrekTotal)}`;
 
-
-    document
-        .getElementById(
-            "additionalTotal"
-        )
-        .textContent =
+    document.getElementById("additionalTotal").textContent =
         `KSh ${formatMoney(additionalTotal)}`;
+
+    document.getElementById("supplierDebtTotal").textContent =
+        `KSh ${formatMoney(supplierDebtTotal)}`;
 }
 
 
@@ -2075,6 +2109,71 @@ async function deleteExpense(expenseId) {
 
 
 /* =========================================================
+   RELEASE SUPPLIER DEBT
+========================================================= */
+
+async function releaseSupplierDebt(expenseId) {
+
+    const debt = allExpenses.find(
+        item => Number(item.id) === Number(expenseId)
+    );
+
+    if (!debt || debt.expense_type !== "SUPPLIER_DEBT") {
+        return;
+    }
+
+    if (debt.is_released) {
+        return;
+    }
+
+    const confirmed = window.confirm(
+        `Confirm that this supplier debt has been paid?\n\n` +
+        `Description: ${debt.description}\n` +
+        `Amount: KSh ${formatMoney(debt.amount)}\n\n` +
+        `This will remove it from outstanding debts.`
+    );
+
+    if (!confirmed) {
+        return;
+    }
+
+    try {
+
+        const response = await fetch(
+            `/api/expenses/${encodeURIComponent(expenseId)}/release`,
+            {
+                method: "POST"
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            message.textContent =
+                data.error || "Could not release supplier debt.";
+
+            message.className = "message error";
+            message.style.display = "block";
+            return;
+        }
+
+        message.textContent = "Supplier debt marked as paid.";
+        message.className = "message success";
+        message.style.display = "block";
+
+        await loadExpenses();
+
+    } catch (error) {
+
+        console.error("SUPPLIER DEBT RELEASE ERROR:", error);
+
+        message.textContent = "Could not release supplier debt.";
+        message.className = "message error";
+        message.style.display = "block";
+    }
+}
+
+/* =========================================================
    RENDER EXPENSES
 ========================================================= */
 
@@ -2124,30 +2223,38 @@ function renderExpenses() {
                 );
 
 
-            let actionCell = "";
+             let actionCell = "";
+             
+             if (isAdmin) {
+                
+                const releaseButton =
+                    expense.expense_type === "SUPPLIER_DEBT" &&
+                    !expense.is_released
+                        ? `
+                
+                            <button
+                             type="button"
+                            class="release-debt-button"
+                            onclick="releaseSupplierDebt(${Number(expense.id)})"
+                            >
+                                 Mark Paid
+                            </button>
+                         `
+                         : "";
+             actionCell = `
+                <td>
+                    ${releaseButton}
 
-
-            if (isAdmin) {
-
-                actionCell = `
-
-                    <td>
-
-                        <button
-                            type="button"
-                            class="delete-expense-button"
-                            onclick="deleteExpense(${Number(
-                                expense.id
-                            )})"
-                        >
-                            Delete
-                        </button>
-
-                    </td>
-
-                `;
-            }
-
+                    <button
+                    type="button"
+                    class="delete-expense-button"
+                    onclick="deleteExpense(${Number(expense.id)})"
+                    >
+                        Delete
+                     </button>
+                </td>
+        `;
+}
 
             row.innerHTML = `
 
@@ -2211,26 +2318,39 @@ function renderExpenses() {
                 "expense-card";
 
 
-            const mobileDelete =
-                isAdmin
+            const mobileDelete = isAdmin
+    ? `
+
+        <div class="mobile-delete-wrapper">
+
+            ${
+                expense.expense_type === "SUPPLIER_DEBT" &&
+                !expense.is_released
                     ? `
-
-                        <div class="mobile-delete-wrapper">
-
-                            <button
-                                type="button"
-                                class="delete-expense-button"
-                                onclick="deleteExpense(${Number(
-                                    expense.id
-                                )})"
-                            >
-                                Delete Expense
-                            </button>
-
-                        </div>
-
+                        <button
+                            type="button"
+                            class="release-debt-button"
+                            style="width: 100%; height: 38px; margin-bottom: 8px;"
+                            onclick="releaseSupplierDebt(${Number(expense.id)})"
+                        >
+                            Mark Paid
+                        </button>
                     `
-                    : "";
+                    : ""
+            }
+
+            <button
+                type="button"
+                class="delete-expense-button"
+                onclick="deleteExpense(${Number(expense.id)})"
+            >
+                Delete Record
+            </button>
+
+        </div>
+
+    `
+    : "";
 
 
             card.innerHTML = `
@@ -2567,7 +2687,9 @@ form.addEventListener(
 
 
             message.textContent =
-                "Expense added successfully.";
+                expenseType === "SUPPLIER_DEBT"
+        ? "Supplier debt recorded successfully."
+        : "Expense added successfully.";
 
             message.className =
                 "message success";

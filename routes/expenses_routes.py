@@ -57,7 +57,8 @@ def add_expense():
 
     if expense_type not in [
         "JUBREK_ENTERPRISES",
-        "ADDITIONAL_EXPENSES"
+        "ADDITIONAL_EXPENSES",
+        "SUPPLIER_DEBT"
     ]:
         return jsonify({
             "error": "Invalid expense type."
@@ -106,7 +107,8 @@ def add_expense():
                     expense_date,
                     expense_type,
                     created_by_admin_id,
-                    created_by_employee_id
+                    created_by_employee_id,
+                    is_released
                 )
                 VALUES
                 (
@@ -115,7 +117,8 @@ def add_expense():
                     %s,
                     %s,
                     %s,
-                    %s
+                    %s,
+                    FALSE
                 )
                 RETURNING id;
                 """,
@@ -228,7 +231,8 @@ def get_expenses():
                                 THEN 'ADMIN'
 
                                 ELSE 'UNKNOWN'
-                            END AS created_by_role
+                            END AS created_by_role,
+                            e.is_released
 
                         FROM expenses e
 
@@ -282,7 +286,8 @@ def get_expenses():
                                 THEN 'ADMIN'
 
                                 ELSE 'UNKNOWN'
-                            END AS created_by_role
+                            END AS created_by_role,
+                            e.is_released
 
                         FROM expenses e
 
@@ -340,7 +345,8 @@ def get_expenses():
                                 THEN 'ADMIN'
 
                                 ELSE 'UNKNOWN'
-                            END AS created_by_role
+                            END AS created_by_role,
+                            e.is_released
 
                         FROM expenses e
 
@@ -392,7 +398,8 @@ def get_expenses():
                                 THEN 'ADMIN'
 
                                 ELSE 'UNKNOWN'
-                            END AS created_by_role
+                            END AS created_by_role,
+                            e.is_released
 
                         FROM expenses e
 
@@ -415,10 +422,19 @@ def get_expenses():
         # -----------------------------------------------------
         expenses = []
         total_amount = Decimal("0.00")
+        outstanding_debt_total = Decimal("0.00")
 
         for row in rows:
             amount = Decimal(str(row[2]))
-            total_amount += amount
+            expense_type = row[5]
+            is_released = row[8]
+
+            if expense_type == "SUPPLIER_DEBT":
+                if not is_released:
+                    outstanding_debt_total += amount 
+            else:
+                total_amount += amount   
+
 
             expenses.append({
                 "id": row[0],
@@ -428,12 +444,14 @@ def get_expenses():
                 "created_at": row[4].isoformat() if row[4] else None,
                 "expense_type": row[5],
                 "created_by": row[6],
-                "created_by_role": row[7]
+                "created_by_role": row[7],
+                "is_released": is_released
             })
 
         return jsonify({
             "expenses": expenses,
             "total_amount": str(total_amount),
+            "outstanding_debt_total": str(outstanding_debt_total),
             "selected_date": (
                 selected_date.isoformat()
                 if selected_date
@@ -451,6 +469,76 @@ def get_expenses():
     finally:
         if connection:
             connection.close()
+
+
+
+ # =========================================================
+# RELEASE SUPPLIER DEBT
+# ADMIN ONLY
+# =========================================================
+
+@expenses_routes.route(
+    "/api/expenses/<int:expense_id>/release",
+    methods=["POST"]
+)
+def release_supplier_debt(expense_id):
+
+    if "user_id" not in session:
+        return jsonify({"error": "Login required."}), 401
+
+    if session.get("role") != "ADMIN":
+        return jsonify({"error": "Admin access required."}), 403
+
+    connection = None
+
+    try:
+        connection = get_db_connection()
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE expenses
+                SET is_released = TRUE,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                  AND expense_type = 'SUPPLIER_DEBT'
+                  AND is_released = FALSE
+                RETURNING id, description, amount;
+                """,
+                (expense_id,)
+            )
+
+            debt = cursor.fetchone()
+
+            if not debt:
+                connection.rollback()
+                return jsonify({
+                    "error": "Supplier debt not found or already released."
+                }), 404
+
+        connection.commit()
+
+        return jsonify({
+            "message": "Supplier debt marked as paid.",
+            "expense_id": debt[0],
+            "description": debt[1],
+            "amount": str(debt[2]),
+            "is_released": True
+        }), 200
+
+    except Exception as e:
+        if connection:
+            connection.rollback()
+
+        print("SUPPLIER DEBT RELEASE ERROR:", type(e).__name__, str(e))
+
+        return jsonify({
+            "error": "Could not release supplier debt."
+        }), 500
+
+    finally:
+        if connection:
+            connection.close()           
 
 # =========================================================
 # DELETE EXPENSE
