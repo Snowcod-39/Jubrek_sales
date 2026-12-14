@@ -184,6 +184,11 @@ def report_summary():
 
         elif selected_date:
 
+            if report_date.isoformat() != selected_date:
+                return jsonify({
+                    "error": "Invalid date format. Use YYYY-MM-DD."
+                }), 400
+
             # -------------------------------------------------
             # Specific date selected from calendar
             # -------------------------------------------------
@@ -696,6 +701,27 @@ def stock_transactions_report():
             "error": "Invalid report period."
         }), 400
 
+    # =====================================================
+    # CUSTOM DATE RANGE VALIDATION
+    # =====================================================
+
+    start_date, end_date, date_range_error = (
+        get_report_date_range()
+    )
+
+    if date_range_error:
+        return jsonify({
+            "error": date_range_error
+        }), 400
+
+    if start_date and selected_date:
+        return jsonify({
+            "error": (
+                "Use either a single date or a custom "
+                "date range, not both."
+            )
+        }), 400
+
     connection = get_db_connection()
 
     try:
@@ -706,7 +732,23 @@ def stock_transactions_report():
             # DATE CONDITION
             # =====================================================
 
-            if selected_date:
+            if start_date and end_date:
+
+                date_condition = """
+                    (
+                        st.transaction_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date BETWEEN %s AND %s
+                """
+
+                date_params = (
+                    start_date,
+                    end_date
+                )
+
+                response_period = "custom_range"
+
+            elif selected_date:
 
                 try:
                     report_date = datetime.strptime(
@@ -731,6 +773,8 @@ def stock_transactions_report():
                     report_date,
                 )
 
+                response_period = "selected_date"
+
             elif period == "daily":
 
                 date_condition = """
@@ -745,6 +789,7 @@ def stock_transactions_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             elif period == "weekly":
 
@@ -776,6 +821,7 @@ def stock_transactions_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             elif period == "monthly":
 
@@ -800,6 +846,7 @@ def stock_transactions_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             elif period == "annually":
 
@@ -824,11 +871,13 @@ def stock_transactions_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             else:
 
                 date_condition = "TRUE"
                 date_params = ()
+                response_period = period
 
             # =====================================================
             # STOCK TRANSACTIONS
@@ -874,8 +923,26 @@ def stock_transactions_report():
             transactions = cursor.fetchall()
 
         return jsonify({
-            "period": period,
-            "selected_date": selected_date,
+            "period": response_period,
+
+            "selected_date": (
+                report_date.isoformat()
+                if selected_date and not start_date
+                else None
+            ),
+
+            "start_date": (
+                start_date.isoformat()
+                if start_date
+                else None
+            ),
+
+            "end_date": (
+                end_date.isoformat()
+                if end_date
+                else None
+            ),
+
             "transactions": [
 
                 {
@@ -939,11 +1006,15 @@ def stock_transactions_report():
 
     finally:
 
-        connection.close()            
+        connection.close()
+
+
+           
 
 # =========================================================
 # PRICE REVIEW REPORT
 # =========================================================
+
 
 @reports_routes.route(
     "/api/reports/price-review",
@@ -974,7 +1045,32 @@ def price_review_report():
             "error": "Invalid report period."
         }), 400
 
+    # =====================================================
+    # CUSTOM DATE RANGE VALIDATION
+    # =====================================================
+
+    start_date, end_date, date_range_error = (
+        get_report_date_range()
+    )
+
+    if date_range_error:
+        return jsonify({
+            "error": date_range_error
+        }), 400
+
+    # =====================================================
+    # SINGLE DATE VALIDATION
+    # =====================================================
+
     selected_date = request.args.get("date")
+
+    if start_date and selected_date:
+        return jsonify({
+            "error": (
+                "Use either a single date or a custom "
+                "date range, not both."
+            )
+        }), 400
 
     if selected_date:
         try:
@@ -982,6 +1078,11 @@ def price_review_report():
                 selected_date,
                 "%Y-%m-%d"
             ).date()
+
+            if selected_date.isoformat() != request.args.get("date"):
+                return jsonify({
+                    "error": "Invalid date format. Use YYYY-MM-DD."
+                }), 400
 
         except ValueError:
             return jsonify({
@@ -1006,7 +1107,23 @@ def price_review_report():
             # DATE FILTER
             # ---------------------------------------------
 
-            if selected_date:
+            if start_date and end_date:
+
+                date_condition = """
+                    (
+                        s.sale_date
+                        AT TIME ZONE 'Africa/Nairobi'
+                    )::date BETWEEN %s AND %s
+                """
+
+                date_params = (
+                    start_date,
+                    end_date
+                )
+
+                response_period = "custom_range"
+
+            elif selected_date:
 
                 date_condition = """
                     (
@@ -1016,6 +1133,8 @@ def price_review_report():
                 """
 
                 date_params = (selected_date,)
+
+                response_period = "selected_date"
 
             elif period == "daily":
 
@@ -1027,6 +1146,7 @@ def price_review_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             elif period == "weekly":
 
@@ -1055,6 +1175,7 @@ def price_review_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             elif period == "monthly":
 
@@ -1083,6 +1204,7 @@ def price_review_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             elif period == "annually":
 
@@ -1111,11 +1233,13 @@ def price_review_report():
                 """
 
                 date_params = ()
+                response_period = period
 
             else:
 
                 date_condition = "TRUE"
                 date_params = ()
+                response_period = period
 
             # ---------------------------------------------
             # PRICE ADJUSTMENTS
@@ -1235,7 +1359,7 @@ def price_review_report():
                     )
 
                 profit = subtotal - (quantity * buying_cost)
-                
+
                 price_reviews.append({
 
                     "sale_id": sale_id,
@@ -1276,15 +1400,23 @@ def price_review_report():
 
         return jsonify({
 
-            "period": (
-                "selected_date"
-                if selected_date
-                else period
-            ),
+            "period": response_period,
 
             "selected_date": (
                 selected_date.isoformat()
                 if selected_date
+                else None
+            ),
+
+            "start_date": (
+                start_date.isoformat()
+                if start_date
+                else None
+            ),
+
+            "end_date": (
+                end_date.isoformat()
+                if end_date
                 else None
             ),
 
@@ -1310,6 +1442,7 @@ def price_review_report():
 
         if connection:
             connection.close()
+
 
 # =========================================================
 # REPORT PAGE
