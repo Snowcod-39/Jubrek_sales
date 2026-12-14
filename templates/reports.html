@@ -454,7 +454,99 @@
             box-shadow: 0 5px 18px rgba(0, 0, 0, 0.18);
         }
 
-
+        /* =========================================================
+   CUSTOM DATE RANGE
+========================================================= */
+        
+        .period-control {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+        }
+        
+        .date-range-fields {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+        
+        .date-input-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        
+        .date-input-group label {
+            font-size: 12px;
+            font-weight: bold;
+        }
+        
+        .date-range-fields input {
+            width: 170px;
+            max-width: 100%;
+        }
+        
+        .date-range-actions {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        
+        .date-range-actions button {
+            min-height: 42px;
+            padding: 10px 15px;
+            border: none;
+            border-radius: 7px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        
+        .apply-range-button {
+            background: var(--action-blue);
+            color: var(--white);
+        }   
+        
+        .apply-range-button:hover {
+            background: var(--action-blue-dark);
+        }
+        
+        .clear-range-button {
+            background: #bfc5c1;
+            color: var(--charcoal);
+        }
+        
+        .clear-range-button:hover {
+            background: #aeb5b0;
+        }
+        
+        @media (max-width: 750px) {
+            .period-control {
+                width: 100%;
+            }
+            
+            .date-range-fields input {
+                width: 100%;
+                min-height: 46px;
+                font-size: 16px;
+            }
+            
+            .date-range-actions {          
+                width: 100%;
+            }
+            
+            .date-range-actions button {
+                flex: 1;
+                min-height: 46px;
+            }
+        }
+        
+        @media (max-width: 420px) {
+            .date-range-fields {
+                grid-template-columns: 1fr;
+            }
+        }
+        
         .period-box label {
             font-weight: bold;
 
@@ -1570,43 +1662,104 @@
                  PERIOD
             ============================================== -->
 
-            <div class="period-box">
-    <label for="period">
-        Report Period
-    </label>
+           <div class="period-box">
 
-    <select
-        id="period"
-        onchange="periodChanged()"
-    >
-        <option value="daily">
-            Today
-        </option>
-        <option value="weekly">
-            This Week
-        </option>
-        <option value="monthly">
-            This Month
-        </option>
-        <option value="annually">
-            This Year
-        </option>
-        <option value= "all">
-            All Time
-        </option>
-    </select>
+    <div class="period-control">
 
-    <label for="reportDate">
-        Select Date
-    </label>
+        <label for="period">
+            Report Period
+        </label>
 
-    <input
-        type="date"
-        id="reportDate"
-        onchange="loadReportByDate()"
-    >
+        <select
+            id="period"
+            onchange="periodChanged()"
+        >
+            <option value="daily">Today</option>
+            <option value="weekly">This Week</option>
+            <option value="monthly">This Month</option>
+            <option value="annually">This Year</option>
+            <option value="all">All Time</option>
+        </select>
+
+    </div>
+
+
+    <div class="period-control">
+
+        <label for="reportDate">
+            Select Date
+        </label>
+
+        <input
+            type="date"
+            id="reportDate"
+            onchange="loadReportByDate()"
+        >
+
+    </div>
+
+
+    <div class="period-control">
+
+        <label>
+            Custom Date Range
+        </label>
+
+        <div class="date-range-fields">
+
+            <div class="date-input-group">
+
+                <label for="startDate">
+                    From
+                </label>
+
+                <input
+                    type="date"
+                    id="startDate"
+                >
+
+            </div>
+
+
+            <div class="date-input-group">
+
+                <label for="endDate">
+                    To
+                </label>
+
+                <input
+                    type="date"
+                    id="endDate"
+                >
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="date-range-actions">
+
+        <button
+            type="button"
+            class="apply-range-button"
+            onclick="applyCustomDateRange()"
+        >
+            Apply Range
+        </button>
+
+        <button
+            type="button"
+            class="clear-range-button"
+            onclick="clearCustomDateRange()"
+        >
+            Clear Dates
+        </button>
+
+    </div>
+
 </div>
-
 
             <!-- =============================================
                  SALES
