@@ -22,6 +22,47 @@ def admin_required():
         "user_id" in session
         and session.get("role") == "ADMIN"
     )
+# =========================================================
+# CUSTOM REPORT DATE RANGE VALIDATION
+# =========================================================
+
+def get_report_date_range():
+
+    start_date = request.args.get("start_date")
+    end_date = request.args.get("end_date")
+
+    # Both dates must be supplied together
+    if bool(start_date) != bool(end_date):
+        return None, None, "Both start_date and end_date are required."
+
+    # No custom range selected
+    if not start_date and not end_date:
+        return None, None, None
+
+    try:
+        start_date = datetime.strptime(
+            start_date,
+            "%Y-%m-%d"
+        ).date()
+
+        end_date = datetime.strptime(
+            end_date,
+            "%Y-%m-%d"
+        ).date()
+
+    except ValueError:
+        return None, None, "Invalid date. Use YYYY-MM-DD."
+
+    if start_date.isoformat() != request.args.get("start_date"):
+        return None, None, "Invalid start date format."
+
+    if end_date.isoformat() != request.args.get("end_date"):
+        return None, None, "Invalid end date format."
+
+    if start_date > end_date:
+        return None, None, "Start date cannot be after end date."
+
+    return start_date, end_date, None
 
 
 # =========================================================
@@ -59,10 +100,26 @@ def report_summary():
         }), 400
 
     # -----------------------------------------------------
-    # Optional calendar date
+    # Optional custom calendar date range
+    # -----------------------------------------------------
+
+    start_date, end_date, date_range_error = get_report_date_range()
+
+    if date_range_error:
+        return jsonify({
+            "error": date_range_error
+        }), 400
+
+    # -----------------------------------------------------
+    # Optional single calendar date
     # -----------------------------------------------------
 
     selected_date = request.args.get("date")
+
+    if start_date and selected_date:
+        return jsonify({
+            "error": "Use either a single date or a custom date range, not both."
+        }), 400
 
     if selected_date:
         try:
@@ -70,6 +127,11 @@ def report_summary():
                 selected_date,
                 "%Y-%m-%d"
             ).date()
+
+            if selected_date.isoformat() != request.args.get("date"):
+                return jsonify({
+                    "error": "Invalid date format. Use YYYY-MM-DD."
+                }), 400
 
         except ValueError:
             return jsonify({
@@ -100,7 +162,27 @@ def report_summary():
         # DETERMINE DATE FILTER
         # =================================================
 
-        if selected_date:
+        if start_date and end_date:
+
+            # -------------------------------------------------
+            # Custom inclusive date range
+            # -------------------------------------------------
+
+            date_condition = """
+                (s.sale_date AT TIME ZONE 'Africa/Nairobi')::date
+                BETWEEN %s AND %s
+            """
+
+            expense_date_condition = """
+                e.expense_date BETWEEN %s AND %s
+            """
+
+            date_params = [start_date, end_date]
+            expense_date_params = [start_date, end_date]
+
+            response_period = "custom_range"
+
+        elif selected_date:
 
             # -------------------------------------------------
             # Specific date selected from calendar
@@ -144,9 +226,6 @@ def report_summary():
 
             # -------------------------------------------------
             # Current week in Kenya
-            #
-            # DATE_TRUNC is applied to the Nairobi local date,
-            # not the Railway/PostgreSQL server date.
             # -------------------------------------------------
 
             date_condition = f"""
@@ -322,11 +401,10 @@ def report_summary():
                             WHEN s.payment_method = 'CASH'
                             THEN si.subtotal
                             ELSE 0
-                        END          
+                        END
                     ),
                     0
                 ) AS cash_sales,
-
 
                 COALESCE(
                     SUM(
@@ -334,15 +412,15 @@ def report_summary():
                             WHEN s.payment_method = 'MPESA'
                             THEN si.subtotal
                             ELSE 0
-                        END          
+                        END
                     ),
                     0
                 ) AS mpesa_sales,
 
-                 COALESCE(
+                COALESCE(
                     SUM(si.quantity * si.buying_price),
-                        0
-                  ) AS cost_of_goods_sold
+                    0
+                ) AS cost_of_goods_sold
 
             FROM sales s
 
@@ -529,19 +607,29 @@ def report_summary():
                 if selected_date
                 else None,
 
+            "start_date":
+                start_date.isoformat()
+                if start_date
+                else None,
+
+            "end_date":
+                end_date.isoformat()
+                if end_date
+                else None,
+
             "summary": {
 
                 "total_sales":
                     total_sales,
 
                 "sales_revenue":
-                    str(sales_revenue), 
+                    str(sales_revenue),
 
                 "cash_sales":
-                   str(cash_sales),
-                    
+                    str(cash_sales),
+
                 "mpesa_sales":
-                     str(mpesa_sales),
+                    str(mpesa_sales),
 
                 "cost_of_goods_sold":
                     str(cost_of_goods_sold),
@@ -582,6 +670,7 @@ def report_summary():
 
         if connection:
             connection.close()
+
 
 @reports_routes.route("/api/reports/stock-transactions", methods=["GET"])
 def stock_transactions_report():
