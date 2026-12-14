@@ -2356,47 +2356,121 @@ function hideLoader() {
     ).style.display = "none";
 
 }
+
+    function buildReportQuery(
+    selectedDate = null,
+    startDate = null,
+    endDate = null
+) {
+    const params = new URLSearchParams();
+
+    params.set(
+        "period",
+        document.getElementById("period").value
+    );
+
+    if (startDate && endDate) {
+        params.set("start_date", startDate);
+        params.set("end_date", endDate);
+    } else if (selectedDate) {
+        params.set("date", selectedDate);
+    }
+
+    return params.toString();
+}
 // ---------------------------------------------------------
 // PERIOD CHANGED
 // ---------------------------------------------------------
-function periodChanged() {
+
+    function periodChanged() {
 
     document.getElementById("reportDate").value = "";
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+
+    document.getElementById("errorMessage").innerText = "";
 
     loadReport();
     loadStockTransactions();
     loadPriceReview();
-
 }
 
 
-// ---------------------------------------------------------
-// LOAD REPORT FOR SELECTED DATE
-// ---------------------------------------------------------
-async function loadReportByDate() {
+function loadReportByDate() {
 
     const selectedDate =
         document.getElementById("reportDate").value;
 
-    if (!selectedDate) {
+    // A single-date selection takes priority.
+    // Clear any previously selected custom range.
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
 
-        loadReport();
-        loadStockTransactions();
-        loadPriceReview();
+    document.getElementById("errorMessage").innerText = "";
 
+    loadReport(selectedDate || null);
+    loadStockTransactions(selectedDate || null);
+    loadPriceReview(selectedDate || null);
+}
+
+
+    function applyCustomDateRange() {
+
+    const startDate =
+        document.getElementById("startDate").value;
+
+    const endDate =
+        document.getElementById("endDate").value;
+
+    const errorElement =
+        document.getElementById("errorMessage");
+
+    errorElement.innerText = "";
+
+    if (!startDate || !endDate) {
+        errorElement.innerText =
+            "Please select both the From and To dates.";
         return;
     }
 
-    loadReport(selectedDate);
-    loadStockTransactions(selectedDate);
-    loadPriceReview(selectedDate);
+    if (startDate > endDate) {
+        errorElement.innerText =
+            "The From date cannot be after the To date.";
+        return;
+    }
 
+    // Custom range replaces the single-date selection.
+    document.getElementById("reportDate").value = "";
+
+    loadReport(null, startDate, endDate);
+    loadStockTransactions(null, startDate, endDate);
+    loadPriceReview(null, startDate, endDate);
 }
+
+
+function clearCustomDateRange() {
+
+    document.getElementById("startDate").value = "";
+    document.getElementById("endDate").value = "";
+    document.getElementById("reportDate").value = "";
+
+    document.getElementById("errorMessage").innerText = "";
+
+    // Return to the currently selected quick period.
+    loadReport();
+    loadStockTransactions();
+    loadPriceReview();
+}
+
 // ---------------------------------------------------------
 // LOAD REPORT
 // ---------------------------------------------------------
-
-async function loadReport(selectedDate = null) {
+    
+    async function loadReport(
+        selectedDate = null,
+        startDate = null,
+        endDate = null
+    ) {
 
     const period =
         document.getElementById("period").value;
@@ -2414,21 +2488,16 @@ async function loadReport(selectedDate = null) {
 
     try {
 
-         let url =
-            `/api/reports/summary?period=${period}`;
 
-        // If a specific Nairobi date was selected,
-        // send that date to the backend.
-        if (selectedDate) {
-            url +=
-                `&date=${encodeURIComponent(selectedDate)}`;
-        }
-
-        const response =
-            await fetch(url);
-                
-
-
+        const query = buildReportQuery(
+            selectedDate,
+            startDate,
+            endDate
+        );
+        
+        const url = `/api/reports/summary?${query}`;
+        const response = await fetch(url);
+        
         const data =
             await response.json();
 
@@ -2673,7 +2742,11 @@ async function loadReport(selectedDate = null) {
 // LOAD STOCK TRANSACTIONS
 // ---------------------------------------------------------
 
-async function loadStockTransactions(selectedDate = null) {
+async function loadStockTransactions(
+    selectedDate = null,
+    startDate = null,
+    endDate = null
+) {
 
     const period =
         document.getElementById("period").value;
@@ -2685,18 +2758,17 @@ async function loadStockTransactions(selectedDate = null) {
 
     try {
 
-        let url =
-            `/api/reports/stock-transactions?period=${period}`;
-
-        if (selectedDate) {
-
-            url +=
-                `&date=${encodeURIComponent(selectedDate)}`;
-        }
-
-        const response =
-            await fetch(url);
-
+        const query = buildReportQuery(
+            selectedDate,
+            startDate,
+            endDate
+        );
+        
+        const url =
+            `/api/reports/stock-transactions?${query}`;
+        
+        const response = await fetch(url);
+        
         const data =
             await response.json();
 
@@ -2976,8 +3048,11 @@ function clearStockSearch() {
 // LOAD PRICE REVIEW
 // ---------------------------------------------------------
 
-async function loadPriceReview(selectedDate = null) {
-
+async function loadPriceReview(
+    selectedDate = null,
+    startDate = null,
+    endDate = null
+) {
     const period =
         document.getElementById("period").value;
 
@@ -2986,18 +3061,16 @@ async function loadPriceReview(selectedDate = null) {
 
     try {
 
-        let url =
-            `/api/reports/price-review?period=${encodeURIComponent(period)}`;
-
-        if (selectedDate) {
-
-            url +=
-                `&date=${encodeURIComponent(selectedDate)}`;
-
-        }
-
-        const response =
-            await fetch(url);
+        const query = buildReportQuery(
+            selectedDate,
+            startDate,
+            endDate
+        );
+        
+        const url =
+            `/api/reports/price-review?${query}`;
+        
+        const response = await fetch(url);
 
         const data =
             await response.json();
